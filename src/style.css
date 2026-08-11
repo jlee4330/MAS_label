@@ -1,0 +1,390 @@
+:root {
+  --bg: #0f1115;
+  --panel: #161a21;
+  --panel-2: #1c212a;
+  --line: #2a313d;
+  --line-soft: #222833;
+  --text: #e6e9ef;
+  --muted: #8b95a7;
+  --accent: #6ea8fe;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --err: #f87171;
+  --edit: #c084fc;
+  --sheet-bg: #12151b;
+  --sheet-alt: #151922;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --panel-2: #f0f2f5;
+    --line: #d5dae2;
+    --line-soft: #e6e9ee;
+    --text: #1a1d23;
+    --muted: #667085;
+    --accent: #2563eb;
+    --ok: #16a34a;
+    --warn: #b45309;
+    --err: #dc2626;
+    --edit: #7c3aed;
+    --sheet-bg: #ffffff;
+    --sheet-alt: #fafbfc;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#app { padding: 24px; max-width: 100%; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+#setup { display: grid; gap: 22px; }
+.step h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.muted { color: var(--muted); margin: 6px 0 0; }
+.error { color: var(--err); margin: 6px 0 0; }
+.ok { color: var(--ok); margin: 6px 0 0; }
+.warn { color: var(--warn); margin: 6px 0 0; }
+
+#codebook-error { margin: 0; }
+
+.file-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 22px 18px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--muted);
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.file-drop:hover { border-color: var(--accent); color: var(--text); }
+.file-drop.dragging {
+  border-color: var(--accent);
+  border-style: solid;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+/* Children would otherwise fire their own dragenter/dragleave on the parent. */
+.file-drop.dragging * { pointer-events: none; }
+.file-hint { font-size: 11px; opacity: 0.7; }
+
+.fields { display: flex; gap: 14px; flex-wrap: wrap; }
+.fields label { display: flex; flex-direction: column; gap: 5px; flex: 1 1 220px; }
+.fields label.narrow { flex: 0 0 150px; }
+.fields span { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 11px;
+  color: var(--accent);
+  text-decoration: underline;
+}
+button.link:hover:not(:disabled) { border: 0; filter: brightness(1.15); }
+
+input, select, button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+button { cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+button.ghost { background: transparent; }
+
+/* ── Mode tabs ───────────────────────────────────────────────── */
+
+.mode-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mode-row .muted { margin: 0; font-size: 12.5px; }
+
+.mode-tabs {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.mode-tabs button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mode-tabs button + button { border-left: 1px solid var(--line); }
+.mode-tabs button:disabled { opacity: 0.4; cursor: not-allowed; }
+.mode-tabs button.on {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ── System prompt viewer ────────────────────────────────────── */
+
+.prompt-view {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  overflow: hidden; /* keeps the open body inside the rounded corners */
+}
+
+.prompt-view > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background 0.15s;
+}
+.prompt-view > summary::-webkit-details-marker { display: none; }
+.prompt-view > summary:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.prompt-view > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The title owns the disclosure arrow so the two stay together on the left;
+   `margin-right: auto` is what pushes the meta to the far right. */
+.prompt-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+.prompt-title::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  opacity: 0.5;
+  transition: transform 0.15s ease;
+}
+.prompt-view[open] .prompt-title::before { transform: rotate(90deg); }
+
+.prompt-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.prompt-body { padding: 0 14px 14px; border-top: 1px solid var(--line); margin-top: -1px; }
+.prompt-body > .muted { font-size: 12px; margin: 10px 0 8px; }
+.prompt-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+
+.prompt-view textarea {
+  display: block;
+  width: 100%;
+  height: 340px;
+  resize: vertical;
+  padding: 12px 14px;
+  background: var(--sheet-bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text);
+  tab-size: 2;
+}
+
+.prompt-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.prompt-actions button { font-size: 13px; padding: 6px 12px; }
+.prompt-actions .muted { margin: 0; font-size: 12px; }
+#prompt-warning { font-size: 12px; margin: 8px 0 0; }
+
+.actions { display: flex; align-items: center; gap: 12px; }
+.actions .muted { margin: 0; }
+
+/* ── Output header ───────────────────────────────────────────── */
+
+.output-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.output-head h2 { margin: 0; font-size: 17px; }
+.output-head .muted { margin: 2px 0 0; font-size: 13px; }
+.output-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.output-tools input[type="search"] { min-width: 200px; }
+
+.filters { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.filters button { border: 0; border-radius: 0; background: transparent; padding: 8px 12px; font-size: 13px; color: var(--muted); }
+.filters button + button { border-left: 1px solid var(--line); }
+.filters button.on { background: var(--panel-2); color: var(--text); font-weight: 600; }
+
+.legend { font-size: 12px; margin: 12px 0 10px; }
+.legend a { color: var(--accent); }
+.legend b { color: var(--ok); }
+.legend b.forced-key {
+  padding: 0 5px;
+  border-radius: 3px;
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 55%, transparent);
+}
+
+/* ── Sheet ───────────────────────────────────────────────────── */
+
+.sheet-wrap {
+  overflow: auto;
+  max-height: 74vh;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sheet-bg);
+}
+
+.sheet {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+.sheet th, .sheet td {
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  padding: 5px 7px;
+  text-align: left;
+  vertical-align: top;
+  background: var(--sheet-bg);
+}
+
+/* Header: two sticky rows — dimension band, then rotated code captions. */
+.sheet thead th { position: sticky; z-index: 3; background: var(--panel-2); }
+.sheet .r-dim > th { top: 0; height: 30px; }
+.sheet .r-code > th { top: 30px; height: 176px; }
+
+.sheet th.dim {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-left: 2px solid var(--line);
+}
+
+.sheet th.code {
+  padding: 6px 2px;
+  vertical-align: bottom;
+  font-weight: 500;
+  cursor: help;
+}
+.sheet th.code span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  overflow: hidden;
+  max-height: 162px;
+  text-overflow: ellipsis;
+  display: block;
+  font-size: 11px;
+}
+.sheet th.code:hover { background: var(--panel); color: var(--accent); }
+.sheet th.code.dim-start, .sheet td.lab.dim-start { border-left: 2px solid var(--line); }
+
+/* Frozen original columns. */
+.sheet .frz { position: sticky; z-index: 2; }
+.sheet thead .frz-head { z-index: 4; vertical-align: bottom; font-size: 11px; color: var(--muted); }
+.sheet tbody .frz { border-right: 1px solid var(--line-soft); }
+.sheet .frz:last-of-type { border-right: 2px solid var(--line); }
+.sheet thead th.frz-head:last-of-type { border-right: 2px solid var(--line); }
+
+.sheet td.feedback { white-space: normal; word-break: break-word; line-height: 1.45; }
+.sheet td.frz:not(.feedback) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+/* Label cells. */
+.sheet td.lab {
+  text-align: center;
+  padding: 5px 0;
+  cursor: pointer;
+  color: transparent;
+  user-select: none;
+}
+.sheet td.lab:hover { background: var(--panel-2); }
+.sheet td.lab.on { color: var(--ok); font-weight: 700; }
+.sheet td.lab.edited { box-shadow: inset 0 0 0 1px var(--edit); }
+.sheet td.lab.edited.on { color: var(--edit); }
+
+/* A code marked only because the dimension demanded one — "nothing applied"
+   rather than a finding. Still a plain "v" in every export; the colour is a
+   review aid, not different data. */
+.sheet td.lab.forced.on {
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 55%, transparent);
+}
+
+/* Row status. */
+.sheet td.status { padding: 0; position: sticky; }
+.sheet td.status::before {
+  content: "";
+  display: block;
+  width: 7px; height: 7px;
+  margin: 10px auto;
+  border-radius: 50%;
+  background: var(--line);
+}
+.sheet tr.st-processing td.status::before { background: var(--warn); animation: pulse 1s ease-in-out infinite; }
+.sheet tr.st-completed td.status::before { background: var(--ok); }
+.sheet tr.st-failed td.status::before { background: var(--err); }
+.sheet tr.st-failed td.frz { background: color-mix(in srgb, var(--err) 8%, var(--sheet-bg)); }
+
+@keyframes pulse { 50% { opacity: 0.3; } }
+
+.sheet tbody tr:nth-child(even) td { background: var(--sheet-alt); }
+.sheet tbody tr:nth-child(even) td.lab:hover { background: var(--panel-2); }
+.sheet td.empty { text-align: center; padding: 28px; color: var(--muted); }
+
+/* ── Code description tooltip ────────────────────────────────── */
+
+.code-tip {
+  position: fixed;
+  display: none;
+  z-index: 50;
+  max-width: 460px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  font-size: 13px;
+}
+.code-tip h4 { margin: 0 0 2px; font-size: 14px; }
+.code-tip .tip-path { margin: 0 0 10px; color: var(--muted); font-size: 11px; }
+.code-tip h5 {
+  margin: 10px 0 3px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+}
+.code-tip p { margin: 0; white-space: pre-wrap; line-height: 1.5; }
