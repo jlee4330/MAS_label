@@ -23,6 +23,16 @@ import type { CodebookDimension, CodebookEntry, ParsedDataset, RowData } from '.
  */
 const TEXT_COLUMN_NAMES = ['feedback', 'answer', 'response', 'comment', 'text'];
 
+/**
+ * Known template header corrections. The new output.xlsx labels the movement
+ * column "2.1 Agent Movement and Navigation", while the new Codebook's leaf
+ * id is 2.1.1. Treat the template spelling as that canonical code so the
+ * column is neither reported as unknown nor silently dropped.
+ */
+const CODE_ALIASES: Record<string, string> = {
+  '2.1': '2.1.1',
+};
+
 /** The column a set of headers should be coded from, or undefined if none fit. */
 export function findTextColumn(columns: string[]): string | undefined {
   for (const candidate of TEXT_COLUMN_NAMES) {
@@ -40,7 +50,8 @@ function cleanCell(value: unknown): string {
 /** "1.2.1 Task Resources / Env" -> "1.2.1"; returns '' when there is no id. */
 function codeIdOf(header: string): string {
   const match = cleanCell(header).split('\n')[0].trim().match(/^(\d+(?:\.\d+)+)/);
-  return match ? match[1] : '';
+  if (!match) return '';
+  return CODE_ALIASES[match[1]] ?? match[1];
 }
 
 /**

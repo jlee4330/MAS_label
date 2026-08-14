@@ -157,7 +157,7 @@ app.innerHTML = `
     </div>
   </div>
   <p class="muted legend">
-    Click any cell to toggle <b>v</b> · hover or click a code header for its Description ·
+    Click any cell to toggle <b>v</b> · hover or click a code header for its full Codebook guidance ·
     <span id="legend-forced" hidden><b class="forced-key">v</b> = forced fallback, nothing in that dimension applied · </span>
     <span id="legend-reason" hidden>hover a cell for the model's reason · </span>
     <a href="#" id="download-flat">download with a flat header instead</a>

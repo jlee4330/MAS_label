@@ -1,15 +1,16 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI } from '@google/genai';
 import OpenAI from 'openai';
 import type { CodebookDimension, CodebookEntry, LLMConfig, LLMProvider } from '../types';
 
 /**
  * Multi-label classification of one feedback against the whole Codebook.
  *
- * Both providers are driven the same way: a JSON schema pins the response to
+ * All providers are driven the same way: a JSON schema pins the response to
  * `{ codes: string[] }` with the code IDs as an enum, so there is no prose to
  * parse and a hallucinated ID cannot even be emitted.
  *
- * The system prompt — every code's full Description — is identical for every
+ * The system prompt — every code's full Codebook guidance — is identical for every
  * row, so on Anthropic it is marked cacheable and re-read at ~10% of input
  * cost. OpenAI caches long shared prefixes automatically.
  */
@@ -21,13 +22,19 @@ export const PROVIDERS: Record<
   anthropic: {
     label: 'Anthropic',
     keyPlaceholder: 'sk-ant-…',
-    defaultModel: 'claude-opus-5',
+    defaultModel: 'claude-sonnet-5',
     models: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5'],
+  },
+  gemini: {
+    label: 'Google Gemini',
+    keyPlaceholder: 'AIza…',
+    defaultModel: 'gemini-3.6-flash',
+    models: ['gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
   },
   openai: {
     label: 'OpenAI',
     keyPlaceholder: 'sk-…',
-    defaultModel: 'gpt-5.6-luna',
+    defaultModel: 'gpt-5.6-terra',
     models: ['gpt-5.6-luna', 'gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra'],
   },
 };
@@ -38,9 +45,10 @@ const ANTHROPIC_EFFORT = new Set(['claude-opus-5', 'claude-sonnet-5']);
 export function defaultConfig(): LLMConfig {
   return {
     provider: 'openai',
-    apiKeys: { anthropic: '', openai: '' },
+    apiKeys: { anthropic: '', gemini: '', openai: '' },
     models: {
       anthropic: PROVIDERS.anthropic.defaultModel,
+      gemini: PROVIDERS.gemini.defaultModel,
       openai: PROVIDERS.openai.defaultModel,
     },
     concurrency: 4,
@@ -61,19 +69,18 @@ export function activeModel(config: LLMConfig): string {
  * What each dimension is *asking*, keyed by its number in the Codebook.
  *
  * The Codebook names its dimensions but does not gloss them, and a label alone
- * ("Temporal Scope of Observation") does not say what question the dimension
+ * ("Monitoring Strategy") does not say what question the dimension
  * poses. Supplying it lets codes be judged against their dimension's purpose
  * instead of by name association.
  */
 const DIMENSION_DESCRIPTIONS: Record<number, string> = {
-  1: 'Identifies what the feedback is primarily observing or paying attention to.',
-  2: 'Identifies what concrete behavior, interaction, task activity, resource use, or performance-related action is being observed in the feedback.',
-  3: 'Identifies how the observer monitors the system over time.',
-  4: 'Identifies the temporal nature of the observation.',
-  5: 'Identifies how the observer interprets or makes sense of what they observed.',
-  6: 'Identifies the communicative function of the feedback.',
-  7: 'Identifies difficulties or challenges the observer experiences while monitoring and understanding the system.',
-  8: 'Identifies suggestions or implications for improving the system or interface.',
+  1: 'Identifies the focal entity or unit that the feedback observes: an individual agent, distinguishable agents, the team, or the task environment.',
+  2: 'Identifies the concrete behavior, interaction, work allocation, environment use, or task performance being observed.',
+  3: 'Identifies how the observer organizes attention: around selected agents, the overall process, a salient event, or an explicit change over time.',
+  4: 'Identifies how the observer interprets behavior through evaluation, inference about an underlying state, or causal explanation.',
+  5: 'Identifies the rhetorical form of the feedback: description, praise, criticism, suggestion, counterfactual, or another feedback type.',
+  6: 'Identifies difficulties the observer experiences while allocating attention, understanding behavior, evaluating without a reference, or parsing visual complexity.',
+  7: 'Identifies design implications for agent transparency, task progress and efficiency, information presentation, or another system improvement.',
 };
 
 export function dimensionDescription(dimensionNumber: number): string {
@@ -96,10 +103,9 @@ function buildDimensionsSection(codebook: CodebookEntry[]): string {
 }
 
 /**
- * One code's definition, used identically by the V1, V2 and V3 prompts —
+ * One code's complete guidance, used identically by the V1, V2 and V3 prompts —
  * generated from Codebook.xlsx, so editing the xlsx is what changes what the
- * model reads. (codeDefinitions.ts holds a hand-curated variant that is
- * currently not used.)
+ * model reads.
  */
 export function buildCodeBlock(entry: CodebookEntry): string {
   const lines = [
@@ -108,9 +114,11 @@ export function buildCodeBlock(entry: CodebookEntry): string {
   ];
   if (entry.category) lines.push(`Category: ${entry.category}`);
   lines.push(
-    `Description: ${entry.description || '(no description given — apply the code only if the code name plainly fits and no other code in this dimension does.)'}`
+    `Operational description: ${entry.description || '(no operational description given)'}`
   );
-  if (entry.example) lines.push(`Example: ${entry.example}`);
+  if (entry.includeWhen) lines.push(`Include when / positive test: ${entry.includeWhen}`);
+  if (entry.excludeWhen) lines.push(`Exclude / closest contrast: ${entry.excludeWhen}`);
+  if (entry.example) lines.push(`Human-gold examples:\n${entry.example}`);
   return lines.join('\n');
 }
 
@@ -127,7 +135,7 @@ You will be given ONE participant feedback. Evaluate it against EVERY code below
 
 For each code, ask exactly this question:
 
-  "Does this feedback satisfy the semantic definition in this code's Description?"
+  "Does this feedback satisfy this code's operational definition and positive test without violating its exclusion rule?"
 
 If yes, include the code. If no, leave it out.
 
@@ -139,32 +147,33 @@ If yes, include the code. If no, leave it out.
 
 2. MULTIPLE CODES FROM THE SAME DIMENSION OR CATEGORY MAY APPLY AT ONCE.
    You are NOT choosing one code per dimension and NOT one per category. If a
-   feedback satisfies the Descriptions of both 2.1.1 and 2.1.3, return both.
+   feedback satisfies the definitions of two codes in the same dimension, return both.
    Evaluating each code independently is the whole point — never let one code
    winning inside a group exclude its siblings.
 
-3. THE DESCRIPTION IS THE SOURCE OF TRUTH, in this priority order:
-     a. the Description's definition;
-     b. any inclusion / exclusion / boundary condition stated in the Description;
-     c. the Example;
-     d. general semantic reasoning.
+3. THE CODEBOOK GUIDANCE IS THE SOURCE OF TRUTH, in this priority order:
+     a. the Operational description;
+     b. the Include when / positive test;
+     c. the Exclude / closest contrast;
+     d. the Human-gold examples;
+     e. general semantic reasoning.
    Do not decide from the code name alone. Do not apply a code merely because
-   the feedback shares wording with the Example — the meaning must satisfy the
-   Description.
+   the feedback shares wording with an example — the meaning must satisfy the
+   operational definition and inclusion/exclusion criteria.
 
-4. DO NOT FORCE A LABEL. If no Description is satisfied, return an empty array.
+4. DO NOT FORCE A LABEL. If no codebook definition is satisfied, return an empty array.
    Never add a code just to avoid returning nothing, and never add an "Other"
-   code as a catch-all unless its own Description is genuinely satisfied.
+   code as a catch-all unless its own Codebook guidance is genuinely satisfied.
 
-5. Descriptions are written in Korean and English. Judge the feedback (English)
-   against the meaning of the Description regardless of the language it is in.
+5. Judge the feedback against the meaning of all codebook guidance, regardless
+   of the language used by either the feedback or codebook.
 
 ## Dimensions
 
 The codebook is organized into ${dimensionCount} dimensions. Each captures a different
 aspect of the feedback, so evaluate all ${dimensionCount} independently. A single feedback
 may receive codes across several dimensions, and several codes within the same
-dimension when their Descriptions are independently satisfied.
+dimension when their Codebook guidance is independently satisfied.
 
 ${buildDimensionsSection(codebook)}
 
@@ -172,7 +181,7 @@ ${buildDimensionsSection(codebook)}
 
 ${codes}
 
-Return only the code IDs (e.g. "1.1.1", "2.4"), exactly as written above.`;
+Return only the code IDs (e.g. "1.1.1", "2.4.1"), exactly as written above.`;
 }
 
 function userPrompt(feedback: string): string {
@@ -184,7 +193,7 @@ function userPrompt(feedback: string): string {
 export const CODE_PLACEHOLDER = '{{CODE}}';
 
 /**
- * The V2 template. `{{CODE}}` is replaced with a single code's definition, so
+ * The V2 template. `{{CODE}}` is replaced with a single code's guidance, so
  * each of the codebook's codes gets its own independent LLM judgement.
  *
  * Rule 1 is the important one: without it the model tends to slip back into
@@ -194,41 +203,42 @@ export const CODE_PLACEHOLDER = '{{CODE}}';
 export function buildV2Template(): string {
   return `You are a qualitative research coding assistant. You will be shown ONE code from a codebook and ONE participant feedback about the behaviour of a team of simulated robots.
 
-Decide whether this feedback satisfies the semantic definition in this code's Description.
+Decide whether this feedback satisfies this code's operational definition and positive test without violating its exclusion rule.
 
 ## Rules — these are absolute
 
 1. JUDGE ONLY THIS CODE, IN ISOLATION. Other codes exist, but they are not your
    concern. Never reason "another code fits this feedback better, so false
    here" — codes are not exclusive, and many codes can be true for the same
-   feedback. The only question is whether THIS code's Description is satisfied.
+   feedback. The only question is whether THIS code's Codebook guidance is satisfied.
 
-2. THE DESCRIPTION IS THE SOURCE OF TRUTH, in this priority order:
-     a. the Description's definition;
-     b. any inclusion / exclusion / boundary condition stated in the Description;
-     c. the Example;
-     d. general semantic reasoning.
+2. THE CODEBOOK GUIDANCE IS THE SOURCE OF TRUTH, in this priority order:
+     a. the Operational description;
+     b. the Include when / positive test;
+     c. the Exclude / closest contrast;
+     d. the Human-gold examples;
+     e. general semantic reasoning.
    Do not decide from the code name alone. Do not answer true merely because
-   the feedback shares wording with the Example — the meaning must satisfy the
-   Description.
+   the feedback shares wording with an example — the meaning must satisfy the
+   operational definition and inclusion/exclusion criteria.
 
-3. DO NOT STRETCH. Answer true only when the Description is genuinely
+3. DO NOT STRETCH. Answer true only when the Codebook guidance is genuinely
    satisfied, and false when it is not. Never answer true "to be safe", and
-   never answer false just because the fit is partial when the Description's
+   never answer false just because another code might fit when this code's
    own conditions are met.
 
-4. The Description may be written in Korean and English. Judge the feedback
-   (English) against its meaning regardless of language.
+4. Judge the feedback against the meaning of all Codebook guidance, regardless
+   of the language used by either the feedback or codebook.
 
 ## The code to evaluate
 
 ${CODE_PLACEHOLDER}`;
 }
 
-/** Fills the template with one code's definition. */
+/** Fills the template with one code's complete guidance. */
 export function renderV2Prompt(template: string, entry: CodebookEntry): string {
   const purpose = dimensionDescription(entry.dimensionNumber);
-  // The code's own dimension is the frame its Description is written inside,
+  // The code's own dimension is the frame its guidance is written inside,
   // so say what that dimension is asking before showing the code.
   const block = purpose
     ? `Dimension purpose — ${entry.dimensionLabel}: ${purpose}\n\n${buildCodeBlock(entry)}`
@@ -239,7 +249,7 @@ export function renderV2Prompt(template: string, entry: CodebookEntry): string {
 }
 
 function v2UserPrompt(feedback: string): string {
-  return `Does this feedback satisfy the code's Description? Answer with the JSON only.\n\nFeedback:\n"""\n${feedback}\n"""`;
+  return `Does this feedback satisfy the code's full Codebook guidance? Answer with the JSON only.\n\nFeedback:\n"""\n${feedback}\n"""`;
 }
 
 const V2_SCHEMA = {
@@ -247,7 +257,7 @@ const V2_SCHEMA = {
   properties: {
     applies: {
       type: 'boolean',
-      description: "true if the feedback satisfies this code's Description, else false.",
+      description: "true if the feedback satisfies this code's full Codebook guidance, else false.",
     },
   },
   required: ['applies'],
@@ -261,7 +271,7 @@ function schemaFor(validCodes: string[]) {
       codes: {
         type: 'array',
         description:
-          'Every code whose Description this feedback satisfies. May be empty. May contain multiple codes from the same dimension.',
+          'Every code whose full Codebook guidance this feedback satisfies. May be empty. May contain multiple codes from the same dimension.',
         items: { type: 'string', enum: validCodes },
       },
     },
@@ -272,15 +282,16 @@ function schemaFor(validCodes: string[]) {
 
 // ── Clients ─────────────────────────────────────────────────────
 
-const clients = new Map<string, Anthropic | OpenAI>();
+const clients = new Map<string, Anthropic | GoogleGenAI | OpenAI>();
 
-function clientFor(provider: LLMProvider, apiKey: string): Anthropic | OpenAI {
+function clientFor(provider: LLMProvider, apiKey: string): Anthropic | GoogleGenAI | OpenAI {
   const cacheKey = `${provider}:${apiKey}`;
   let client = clients.get(cacheKey);
   if (!client) {
-    client =
-      provider === 'anthropic'
-        ? new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
+    client = provider === 'anthropic'
+      ? new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
+      : provider === 'gemini'
+        ? new GoogleGenAI({ apiKey })
         : // OpenAI sends no CORS headers on its POST endpoints, so calls go
           // through the dev server's /openai proxy (see vite.config.ts).
           new OpenAI({
@@ -312,8 +323,43 @@ export async function labelFeedback(request: LabelRequest): Promise<string[]> {
   const codes =
     request.config.provider === 'anthropic'
       ? await labelWithAnthropic(request)
-      : await labelWithOpenAI(request);
+      : request.config.provider === 'gemini'
+        ? parseCodes(
+            await generateWithGemini(
+              request.config,
+              request.systemPrompt,
+              userPrompt(request.feedback),
+              schemaFor([...request.validCodes]),
+              8000,
+              request.signal
+            )
+          )
+        : await labelWithOpenAI(request);
   return codes.filter((code) => request.validCodes.has(code));
+}
+
+async function generateWithGemini(
+  config: LLMConfig,
+  systemPrompt: string,
+  prompt: string,
+  schema: object,
+  maxOutputTokens: number,
+  signal?: AbortSignal
+): Promise<string> {
+  const client = clientFor('gemini', activeKey(config)) as GoogleGenAI;
+  const response = await client.models.generateContent({
+    model: activeModel(config),
+    contents: prompt,
+    config: {
+      systemInstruction: systemPrompt,
+      responseMimeType: 'application/json',
+      responseJsonSchema: schema,
+      maxOutputTokens,
+      abortSignal: signal,
+    },
+  });
+  if (!response.text) throw new Error('Gemini returned no text response.');
+  return response.text;
 }
 
 async function labelWithAnthropic({
@@ -411,9 +457,9 @@ export const DIMENSION_PLACEHOLDER = '{{DIMENSION}}';
  * feedback that fits nothing specific.
  */
 export function buildV3Template(): string {
-  return `You are a qualitative research coding assistant. You will be shown ONE dimension of a codebook — its codes and their Descriptions — and ONE participant feedback about the behaviour of a team of simulated robots.
+  return `You are a qualitative research coding assistant. You will be shown ONE dimension of a codebook — its codes and their full guidance — and ONE participant feedback about the behaviour of a team of simulated robots.
 
-Select every code in this dimension whose Description the feedback satisfies.
+Select every code in this dimension whose operational definition and positive test the feedback satisfies without violating its exclusion rule.
 
 ## Rules — these are absolute
 
@@ -421,47 +467,48 @@ Select every code in this dimension whose Description the feedback satisfies.
    concern. Never reason about codes outside the list below.
 
 2. MULTI-LABEL WITHIN THE DIMENSION. Evaluate each code below INDEPENDENTLY
-   and return every code whose Description is satisfied — never just the best
+   and return every code whose Codebook guidance is satisfied — never just the best
    match. Two or three codes from this dimension can all be true at once.
 
 3. AT LEAST ONE CODE IS REQUIRED. Every feedback receives at least one code
-   from this dimension. If no specific code's Description is satisfied, select
+   from this dimension. If no specific code's Codebook guidance is satisfied, select
    this dimension's "Other" code AND set "fallback" to true — that records
    honestly that nothing genuinely fit. Whenever at least one code genuinely
    applies, set "fallback" to false. Never use "Other" alongside a specific
    code as padding — it is only the fallback when nothing else applies.
 
-4. THE DESCRIPTION IS THE SOURCE OF TRUTH, in this priority order:
-     a. the Description's definition;
-     b. any inclusion / exclusion / boundary condition stated in the Description;
-     c. the Example;
-     d. general semantic reasoning.
+4. THE CODEBOOK GUIDANCE IS THE SOURCE OF TRUTH, in this priority order:
+     a. the Operational description;
+     b. the Include when / positive test;
+     c. the Exclude / closest contrast;
+     d. the Human-gold examples;
+     e. general semantic reasoning.
    Do not decide from the code name alone. Do not apply a code merely because
-   the feedback shares wording with the Example — the meaning must satisfy the
-   Description.
+   the feedback shares wording with an example — the meaning must satisfy the
+   operational definition and inclusion/exclusion criteria.
 
-5. The Descriptions may be written in Korean and English. Judge the feedback
-   (English) against their meaning regardless of language.
+5. Judge the feedback against the meaning of all Codebook guidance, regardless
+   of the language used by either the feedback or codebook.
 
 6. FLAG BORDERLINE CALLS in "uncertain". List there any code you selected
-   whose Description you judged only partially satisfied, or that you were
+   whose Codebook guidance you judged only partially satisfied, or that you were
    close to leaving out — and any code you left out that was close to being
    included. Leave it empty when every call was clear-cut. Do not use it as a
    hedge on confident selections; it marks the cases a human should review.
 
 7. EXPLAIN YOUR SELECTION in "reason", in one or two sentences, in English.
-   Name each code you selected and the specific part of its Description that
+   Name each code you selected and the specific part of its Codebook guidance that
    the feedback satisfies — quote the wording from the feedback that carries
    it. If you rejected a code that looks close, say in a clause why it fails
-   its Description. When "fallback" is true, say what the feedback is about
-   and why no code's Description covers it. Write the reason a second coder
+   its guidance. When "fallback" is true, say what the feedback is about
+   and why no code's guidance covers it. Write the reason a second coder
    could check against the codebook, not a restatement of the feedback.
 
 ## The dimension to evaluate
 
 ${DIMENSION_PLACEHOLDER}
 
-Return only the code IDs (e.g. "1.1.1", "2.4"), exactly as written above.`;
+Return only the code IDs (e.g. "1.1.1", "2.4.1"), exactly as written above.`;
 }
 
 /** Fills the template with one dimension's codes. */
@@ -489,7 +536,7 @@ function v3Schema(dimensionCodes: string[]) {
       codes: {
         type: 'array',
         description:
-          "Every code in this dimension whose Description the feedback satisfies — at least one. Use the dimension's Other code only when nothing specific applies.",
+          "Every code in this dimension whose full Codebook guidance the feedback satisfies — at least one. Use the dimension's Other code only when nothing specific applies.",
         items: { type: 'string', enum: dimensionCodes },
       },
       fallback: {
@@ -506,7 +553,7 @@ function v3Schema(dimensionCodes: string[]) {
       reason: {
         type: 'string',
         description:
-          'One or two sentences in English justifying the selection against the code Descriptions, citing the wording in the feedback that satisfies them.',
+          'One or two sentences in English justifying the selection against the full Codebook guidance, citing the wording in the feedback that satisfies it.',
       },
     },
     required: ['codes', 'fallback', 'uncertain', 'reason'],
@@ -579,6 +626,15 @@ export async function checkDimension({
       throw new Error('Response was cut off before the codes were returned.');
     }
     text = response.content.find((b) => b.type === 'text')?.text ?? '';
+  } else if (config.provider === 'gemini') {
+    text = await generateWithGemini(
+      config,
+      systemPrompt,
+      v3UserPrompt(feedback),
+      schema,
+      2000,
+      signal
+    );
   } else {
     const client = clientFor('openai', activeKey(config)) as OpenAI;
     const response = await client.responses.create(
@@ -680,6 +736,19 @@ export async function checkCode({
       throw new Error('Response was cut off before the judgement was returned.');
     }
     return parseApplies(response.content.find((b) => b.type === 'text')?.text ?? '');
+  }
+
+  if (config.provider === 'gemini') {
+    return parseApplies(
+      await generateWithGemini(
+        config,
+        systemPrompt,
+        v2UserPrompt(feedback),
+        V2_SCHEMA,
+        1000,
+        signal
+      )
+    );
   }
 
   const client = clientFor('openai', activeKey(config)) as OpenAI;
@@ -808,6 +877,18 @@ export async function listModels(config: LLMConfig): Promise<string[]> {
     const ids: string[] = [];
     for await (const model of client.models.list({ limit: 100 })) ids.push(model.id);
     return ids;
+  }
+
+  if (config.provider === 'gemini') {
+    const client = clientFor('gemini', key) as GoogleGenAI;
+    const ids: string[] = [];
+    const pager = await client.models.list({ config: { pageSize: 100 } });
+    for await (const model of pager) {
+      if (model.name && model.supportedActions?.includes('generateContent')) {
+        ids.push(model.name.replace(/^models\//, ''));
+      }
+    }
+    return ids.sort();
   }
 
   const client = clientFor('openai', key) as OpenAI;

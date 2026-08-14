@@ -103,6 +103,10 @@ function loadConfig(): LLMConfig {
         saved.models?.anthropic && PROVIDERS.anthropic.models.includes(saved.models.anthropic)
           ? saved.models.anthropic
           : fallback.models.anthropic,
+      gemini:
+        saved.models?.gemini && PROVIDERS.gemini.models.includes(saved.models.gemini)
+          ? saved.models.gemini
+          : fallback.models.gemini,
       openai:
         saved.models?.openai && PROVIDERS.openai.models.includes(saved.models.openai)
           ? saved.models.openai

@@ -13,7 +13,13 @@ export interface CodebookEntry {
   dimensionLabel: string;
   /** Optional mid-level grouping, e.g. "1.1 Agents". Undefined when the code IS the category. */
   category?: string;
+  /** The codebook's operational definition. */
   description: string;
+  /** Positive inclusion test from the codebook. */
+  includeWhen: string;
+  /** Exclusion rule and closest contrast from the codebook. */
+  excludeWhen: string;
+  /** Human-gold examples, kept as one displayable block. */
   example: string | null;
 }
 
@@ -79,7 +85,7 @@ export interface ParsedDataset {
 
 // ── LLM Types ───────────────────────────────────────────────────
 
-export type LLMProvider = 'anthropic' | 'openai';
+export type LLMProvider = 'anthropic' | 'gemini' | 'openai';
 
 export interface LLMConfig {
   provider: LLMProvider;

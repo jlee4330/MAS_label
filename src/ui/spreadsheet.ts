@@ -320,7 +320,7 @@ function paintRow(row: RowData, tr: HTMLTableRowElement): void {
     if (forced) {
       cell.title = 'Forced fallback — nothing in this dimension applied, so Other was required.';
     } else if (marked && row.uncertainMarks.has(code)) {
-      cell.title = 'Partial fit — the model marked this but judged the Description only partly met.';
+      cell.title = 'Partial fit — the model marked this but judged the Codebook guidance only partly met.';
     } else {
       cell.removeAttribute('title');
     }
@@ -430,8 +430,12 @@ function showTooltip(header: HTMLTableCellElement, pin: boolean): void {
     : entry.dimensionLabel;
   tooltip.appendChild(path);
 
-  tooltip.appendChild(section('Description', entry.description || '— none given —'));
-  if (entry.example) tooltip.appendChild(section('Example', entry.example));
+  tooltip.appendChild(
+    section('Operational description', entry.description || '— none given —')
+  );
+  if (entry.includeWhen) tooltip.appendChild(section('Include when / positive test', entry.includeWhen));
+  if (entry.excludeWhen) tooltip.appendChild(section('Exclude / closest contrast', entry.excludeWhen));
+  if (entry.example) tooltip.appendChild(section('Human-gold examples', entry.example));
 
   const box = header.getBoundingClientRect();
   tooltip.style.display = 'block';

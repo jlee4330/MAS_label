@@ -5,18 +5,18 @@ import type { CodebookEntry, CodebookDimension } from '../types';
  * Parses /Codebook.xlsx — the single source of truth for which codes exist
  * and what each one means.
  *
- * Sheet layout (row 0 is a header row):
- *   Col A  Research question   (merged down a whole dimension)
- *   Col B  Dimension           (merged down, e.g. "1. Focus of Observation\r\n관찰 대상/단위")
- *   Col C  Category OR code    ("1.1 Agents" when col D holds codes;
- *                               "2.1 Agent Movement and Navigation" when C:D are merged
- *                               and C itself is the code)
- *   Col D  Code                ("1.1.1 Individual Agent"), blank when C is the code
- *   Col E  Description
- *   Col F  Few-shot example
+ * Current sheet layout (row 0 is a header row):
+ *   Col A  Dimension           (merged down, e.g. "1 Focus of Observation")
+ *   Col B  Group / Structure   (a category, or the code for non-nested groups)
+ *   Col C  Code                (blank when Col B itself is the code)
+ *   Col D  Operational description
+ *   Col E  Include when / Positive test
+ *   Col F  Exclude / Closest contrast
+ *   Col G  Human-gold examples
  *
- * A code with a blank Description is still a real code (e.g. "2.5 Other") and
- * must appear as a column, so descriptions are not required here.
+ * The legacy six-column layout is still accepted so an older Codebook can be
+ * opened long enough to migrate it. The header row selects the parser; no
+ * positional guessing is done within a layout.
  */
 
 const CODE_ID = /^(\d+(?:\.\d+)*)\s*(.*)$/s;
@@ -53,6 +53,58 @@ export interface DuplicateCode {
   dropped: string;
 }
 
+interface ParsedRow {
+  dimension: string;
+  category?: string;
+  code: string;
+  description: string;
+  includeWhen: string;
+  excludeWhen: string;
+  example: string;
+}
+
+function isCurrentLayout(header: unknown[]): boolean {
+  const names = header.map((cell) => cleanCell(cell).toLowerCase());
+  return (
+    names[0] === 'dimension' &&
+    names[1] === 'group / structure' &&
+    names[2] === 'code' &&
+    names[3] === 'operational description'
+  );
+}
+
+/** Reads one row from the new seven-column Codebook. */
+function currentRow(row: unknown[]): ParsedRow {
+  const dimension = cleanCell(row[0]);
+  const group = cleanCell(row[1]);
+  const nestedCode = cleanCell(row[2]);
+  return {
+    dimension,
+    category: nestedCode && group ? firstLine(group) : undefined,
+    // A blank Code cell means Group / Structure is itself the leaf code.
+    code: nestedCode || group,
+    description: cleanCell(row[3]),
+    includeWhen: cleanCell(row[4]),
+    excludeWhen: cleanCell(row[5]),
+    example: cleanCell(row[6]),
+  };
+}
+
+/** Reads one row from the previous six-column Codebook. */
+function legacyRow(row: unknown[]): ParsedRow {
+  const categoryOrCode = cleanCell(row[2]);
+  const nestedCode = cleanCell(row[3]);
+  return {
+    dimension: cleanCell(row[1]),
+    category: nestedCode && categoryOrCode ? firstLine(categoryOrCode) : undefined,
+    code: nestedCode || categoryOrCode,
+    description: cleanCell(row[4]),
+    includeWhen: '',
+    excludeWhen: '',
+    example: cleanCell(row[5]),
+  };
+}
+
 export function parseCodebookWorkbook(buffer: ArrayBuffer): {
   entries: CodebookEntry[];
   dimensions: CodebookDimension[];
@@ -67,6 +119,7 @@ export function parseCodebookWorkbook(buffer: ArrayBuffer): {
     defval: null,
     blankrows: true,
   });
+  const readRow = isCurrentLayout(rows[0] ?? []) ? currentRow : legacyRow;
 
   const entries: CodebookEntry[] = [];
   const seen = new Map<string, string>();
@@ -75,39 +128,22 @@ export function parseCodebookWorkbook(buffer: ArrayBuffer): {
   let dimensionLabel = '';
   let dimensionName = '';
   let dimensionNumber = 0;
-  let categoryLabel: string | undefined;
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row) continue;
 
-    const colB = cleanCell(row[1]);
-    const colC = cleanCell(row[2]);
-    const colD = cleanCell(row[3]);
-    const description = cleanCell(row[4]);
-    const example = cleanCell(row[5]);
+    const parsedRow = readRow(row);
+    if (!parsedRow.dimension && !parsedRow.category && !parsedRow.code) continue;
 
-    if (!colB && !colC && !colD) continue;
-
-    if (colB) {
-      dimensionLabel = firstLine(colB);
-      const dim = splitCode(colB);
+    if (parsedRow.dimension) {
+      dimensionLabel = firstLine(parsedRow.dimension);
+      const dim = splitCode(parsedRow.dimension);
       dimensionNumber = dim ? parseInt(dim.id, 10) : 0;
       dimensionName = dim ? dim.name : dimensionLabel;
-      categoryLabel = undefined;
     }
 
-    // Col D holds the code when present; otherwise col C is itself the code.
-    const codeSource = colD || colC;
-    const parsed = codeSource ? splitCode(codeSource) : null;
-
-    if (colC && colD) {
-      // Col C is a category heading for the codes in col D.
-      categoryLabel = firstLine(colC);
-    } else if (colC && !colD) {
-      // C:D merged — C is the code, not a category.
-      categoryLabel = undefined;
-    }
+    const parsed = parsedRow.code ? splitCode(parsedRow.code) : null;
 
     if (!parsed) continue;
 
@@ -131,9 +167,11 @@ export function parseCodebookWorkbook(buffer: ArrayBuffer): {
       dimensionNumber,
       dimensionName,
       dimensionLabel,
-      category: colD ? categoryLabel : undefined,
-      description,
-      example: example || null,
+      category: parsedRow.category,
+      description: parsedRow.description,
+      includeWhen: parsedRow.includeWhen,
+      excludeWhen: parsedRow.excludeWhen,
+      example: parsedRow.example || null,
     });
   }
 
