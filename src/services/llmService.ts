@@ -165,9 +165,6 @@ If yes, include the code. If no, leave it out.
    Never add a code just to avoid returning nothing, and never add an "Other"
    code as a catch-all unless its own Codebook guidance is genuinely satisfied.
 
-5. Judge the feedback against the meaning of all codebook guidance, regardless
-   of the language used by either the feedback or codebook.
-
 ## Dimensions
 
 The codebook is organized into ${dimensionCount} dimensions. Each captures a different
@@ -226,9 +223,6 @@ Decide whether this feedback satisfies this code's operational definition and po
    satisfied, and false when it is not. Never answer true "to be safe", and
    never answer false just because another code might fit when this code's
    own conditions are met.
-
-4. Judge the feedback against the meaning of all Codebook guidance, regardless
-   of the language used by either the feedback or codebook.
 
 ## The code to evaluate
 
@@ -487,16 +481,13 @@ Select every code in this dimension whose operational definition and positive te
    the feedback shares wording with an example — the meaning must satisfy the
    operational definition and inclusion/exclusion criteria.
 
-5. Judge the feedback against the meaning of all Codebook guidance, regardless
-   of the language used by either the feedback or codebook.
-
-6. FLAG BORDERLINE CALLS in "uncertain". List there any code you selected
+5. FLAG BORDERLINE CALLS in "uncertain". List there any code you selected
    whose Codebook guidance you judged only partially satisfied, or that you were
    close to leaving out — and any code you left out that was close to being
    included. Leave it empty when every call was clear-cut. Do not use it as a
    hedge on confident selections; it marks the cases a human should review.
 
-7. EXPLAIN YOUR SELECTION in "reason", in one or two sentences, in English.
+6. EXPLAIN YOUR SELECTION in "reason", in one or two sentences, in English.
    Name each code you selected and the specific part of its Codebook guidance that
    the feedback satisfies — quote the wording from the feedback that carries
    it. If you rejected a code that looks close, say in a clause why it fails
